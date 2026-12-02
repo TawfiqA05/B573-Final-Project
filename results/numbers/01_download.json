@@ -1,0 +1,8 @@
+{
+ "data.gdc_release": "Data Release 46.0 - August 10, 2026",
+ "data.gdc_query_date": "2026-12-02",
+ "data.tcga_star_count_files_total": 1231,
+ "data.tcga_cases_total": 1098,
+ "data.tcga_files_selected": 1210,
+ "data.tcga_files_md5_ok": 1210
+}

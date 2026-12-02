@@ -1,0 +1,5 @@
+step	files	tumor	normal	other	patients
+0. all TCGA-BRCA STAR - Counts files	1231	1111	113	7	1095
+1. sample type 01 (primary tumor) or 11 (solid tissue normal)	1224	1111	113	0	1095
+2. female patients	1210	1098	112	0	1082
+3. one file per patient per sample type (most assigned reads)	1194	1082	112	0	1082
