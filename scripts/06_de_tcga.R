@@ -7,10 +7,10 @@
 #         results/tables/tcga_degs.tsv             the TCGA DEG list
 #         results/numbers/06_de_tcga.json
 #
-# Usage: Rscript scripts/06_de_tcga.R [workers]
+# Usage: Rscript scripts/06_de_tcga.R [genes per chunk, default 3000]
 
 args <- commandArgs(trailingOnly = TRUE)
-workers <- if (length(args) >= 1) as.integer(args[1]) else 1L
+chunk_genes <- if (length(args) >= 1) as.integer(args[1]) else 3000L
 script_dir <- dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)))
 root <- normalizePath(file.path(script_dir, ".."))
 source(file.path(script_dir, "de_functions.R"))
@@ -34,7 +34,7 @@ check <- {
 stopifnot(check < 1e-6)
 
 t0 <- Sys.time()
-res <- run_tcga_de(counts, samples, workers = workers, shrink = TRUE)
+res <- run_tcga_de(counts, samples, chunk_genes = chunk_genes, shrink = TRUE)
 minutes <- round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1)
 
 n_paired <- attr(res, "n_paired_patients")

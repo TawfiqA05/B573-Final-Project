@@ -2,7 +2,7 @@
 # Used by 06_de_tcga.R (all samples) and 10_classifier_fold_de.R (training samples
 # of each cross-validation fold), so both run exactly the same tests.
 
-suppressPackageStartupMessages({ library(DESeq2); library(data.table); library(BiocParallel) })
+suppressPackageStartupMessages({ library(DESeq2); library(data.table) })
 
 ALPHA <- 0.05          # FDR level for every test
 LFC_THRESHOLD <- 1     # tested directly: |log2 fold change| > 1, i.e. more than 2-fold
@@ -24,21 +24,71 @@ row_wilcoxon <- function(x, is_tumor) {
   data.table(wilcox_w = w, wilcox_p = p)
 }
 
+# DESeq2 on a large cohort, run over chunks of genes so it fits in memory.
+#
+# DESeq() on about 1,200 samples and 27,000 genes needs more than the 7 GB we had.
+# DESeq2's steps are gene-by-gene except for three things estimated from all genes
+# together: the size factors, the dispersion trend and the dispersion prior. So we
+# do what DESeq2's own parallel mode does (DESeq2:::DESeqParallel, used by
+# DESeq(parallel = TRUE)): size factors on everything, gene-wise dispersions per
+# chunk, the trend and the prior on everything, then final dispersions, the Wald
+# test and DESeq2's outlier refit per chunk. The only difference from the parallel
+# mode is that the chunks run one after another instead of at the same time.
+# tests/test_chunked_deseq.R checks that this gives the same results as DESeq().
+deseq_chunked <- function(dds, chunk_genes = 3000, min_replicates_for_replace = 7) {
+  dds <- estimateSizeFactors(dds)
+  idx <- ceiling(seq_len(nrow(dds)) / chunk_genes)
+  chunks <- unique(idx)
+  parts <- lapply(chunks, function(l) estimateDispersionsGeneEst(dds[idx == l, ], quiet = TRUE))
+  dds <- do.call(rbind, parts); rm(parts); gc(verbose = FALSE)
+  metadata(dds) <- metadata(dds)[unique(names(metadata(dds)))]
+  dds <- estimateDispersionsFit(dds, fitType = "parametric", quiet = TRUE)
+  prior_var <- estimateDispersionsPriorVar(dds)
+  parts <- lapply(chunks, function(l) {
+    sub <- estimateDispersionsMAP(dds[idx == l, ], dispPriorVar = prior_var, quiet = TRUE)
+    sub <- nbinomWaldTest(sub, betaPrior = FALSE, quiet = TRUE)
+    # Same condition and same function DESeq() uses for its Cook's distance outlier
+    # step (replace outlier counts where a group has enough replicates, then refit).
+    if (any(DESeq2:::nOrMoreInCell(attr(sub, "modelMatrix"), min_replicates_for_replace))) {
+      sub <- DESeq2:::refitWithoutOutliers(sub, test = "Wald", betaPrior = FALSE, quiet = TRUE,
+                                           minReplicatesForReplace = min_replicates_for_replace,
+                                           modelMatrix = NULL)
+    }
+    gc(verbose = FALSE)
+    sub
+  })
+  # A chunk in which no count was replaced lacks the two "replace" assays. Give it
+  # the values a whole-matrix run would have (unchanged counts and Cook's distances)
+  # so the chunks can be stacked.
+  if (any(sapply(parts, function(x) "replaceCounts" %in% assayNames(x)))) {
+    parts <- lapply(parts, function(x) {
+      if (!"replaceCounts" %in% assayNames(x)) {
+        assays(x, withDimnames = FALSE)[["replaceCounts"]] <- counts(x)
+        assays(x, withDimnames = FALSE)[["replaceCooks"]] <- assays(x)[["cooks"]]
+      }
+      x
+    })
+  }
+  dds <- do.call(rbind, parts); rm(parts); gc(verbose = FALSE)
+  metadata(dds) <- metadata(dds)[unique(names(metadata(dds)))]
+  metadata(dds)[["version"]] <- packageVersion("DESeq2")
+  dds
+}
+
 # Runs the three tests of the proposal on a set of samples.
 #   counts   integer matrix, genes x samples (raw counts, already gene-filtered)
 #   samples  data.table with columns sample, patient, condition ("normal"/"tumor")
 # Returns one row per gene. Reference level is normal, so a positive log2 fold
 # change means higher in tumor.
-run_tcga_de <- function(counts, samples, workers = 1, shrink = FALSE, verbose = TRUE) {
+run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, verbose = TRUE) {
   stopifnot(identical(colnames(counts), samples$sample))
   say <- function(...) if (verbose) message(format(Sys.time(), "%H:%M:%S "), ...)
-  bp <- if (workers > 1) MulticoreParam(workers) else SerialParam()
   cond <- factor(samples$condition, levels = c("normal", "tumor"))
 
   # ---- Unpaired model: every tumor against every normal ----
   say("unpaired model: ", ncol(counts), " samples (", sum(cond == "tumor"), " tumor, ", sum(cond == "normal"), " normal)")
   dds <- DESeqDataSetFromMatrix(counts, data.frame(condition = cond, row.names = samples$sample), ~ condition)
-  dds <- DESeq(dds, quiet = TRUE, parallel = workers > 1, BPPARAM = bp)
+  dds <- deseq_chunked(dds, chunk_genes)
   coef_name <- "condition_tumor_vs_normal"
   stopifnot(coef_name %in% resultsNames(dds))
   # the 2-fold claim is the hypothesis being tested, not a cutoff applied afterwards
@@ -69,7 +119,7 @@ run_tcga_de <- function(counts, samples, workers = 1, shrink = FALSE, verbose = 
   pcol <- data.frame(patient = factor(make.names(ps$patient)),   # "-" is not safe in design column names
                      condition = factor(ps$condition, levels = c("normal", "tumor")), row.names = ps$sample)
   pdds <- DESeqDataSetFromMatrix(pcounts, pcol, ~ patient + condition)
-  pdds <- DESeq(pdds, quiet = TRUE, parallel = workers > 1, BPPARAM = bp)
+  pdds <- deseq_chunked(pdds, chunk_genes)
   stopifnot(coef_name %in% resultsNames(pdds))
   pthr <- results(pdds, name = coef_name, lfcThreshold = LFC_THRESHOLD, altHypothesis = "greaterAbs", alpha = ALPHA)
   out[, `:=`(lfc_paired = pthr$log2FoldChange, lfc_se_paired = pthr$lfcSE,
