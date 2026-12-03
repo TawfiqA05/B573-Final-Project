@@ -98,12 +98,12 @@ def fig_batch():
     ax.bar(x + w, r2.adj_r2_plate_after_condition.clip(lower=0), w, color=ACCENT, hatch="..", edgecolor="white",
            label="Plate (after tumor/normal)")
     ax.axhline(qc["qc.batch_r2_threshold"], color="black", ls="--", lw=1.2)
-    ax.text(len(r2) - 0.5, qc["qc.batch_r2_threshold"] + 0.01, 'our threshold for a "large" batch effect',
-            ha="right", va="bottom", fontsize=12)
+    ax.text(-0.45, qc["qc.batch_r2_threshold"] + 0.008, 'Our threshold for a "large" batch effect',
+            ha="left", va="bottom", fontsize=13)
     ax.set_xticks(x); ax.set_xticklabels([f"{p}\n({v * 100:.0f}%)" for p, v in zip(r2.pc, r2.variance_explained)])
-    ax.set_ylabel("Adjusted R squared"); ax.set_ylim(0, max(0.4, r2.adj_r2_condition.max() * 1.15))
+    ax.set_ylabel("Adjusted R squared"); ax.set_ylim(0, max(0.36, r2.adj_r2_condition.max() * 1.15))
     ax.set_title("TCGA-BRCA: what each principal component tracks")
-    ax.legend(frameon=False, loc="upper right", bbox_to_anchor=(1, 0.86))
+    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=1)
     fig.tight_layout()
     save(fig, "figS2_tcga_batch_check")
 
