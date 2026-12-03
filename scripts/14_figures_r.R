@@ -62,7 +62,7 @@ heat <- function(z, samples, id_col, title) {
     scale_fill_gradient2(low = BLUE, mid = "white", high = RED, midpoint = 0, limits = c(-2.5, 2.5), name = "Row z-score") +
     labs(title = title, x = NULL, y = NULL) + base +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid = element_blank(),
-          axis.text.y = element_text(size = 10.5), strip.text = element_text(size = 13, face = "bold"),
+          axis.text.y = element_text(size = 11), strip.text = element_text(size = 13, face = "bold"),
           strip.text.y = element_text(angle = 270), panel.spacing = unit(0.35, "lines"))
 }
 p4 <- heat(zt, ts, "sample", "TCGA-BRCA (RNA-seq)") + heat(zg, gs, "gsm", "GSE15852 (microarray)") +
@@ -70,7 +70,7 @@ p4 <- heat(zt, ts, "sample", "TCGA-BRCA (RNA-seq)") + heat(zg, gs, "gsm", "GSE15
   plot_annotation(title = sprintf("The %d consensus genes with the strongest TCGA signal in each direction", N_EACH),
                   theme = theme(plot.title = element_text(size = 17, face = "bold"))) &
   theme(legend.position = "bottom", legend.key.width = unit(1.6, "cm"))
-save_fig(p4, "fig4_consensus_heatmap", 14, 9)
+save_fig(p4, "fig4_consensus_heatmap", 10.5, 8.5)
 
 # ---------------- Figure 5: Hallmark GSEA ----------------
 gsea <- fread(file.path(tabs, "gsea_hallmark.tsv"))
