@@ -1,0 +1,34 @@
+symbol_in_paper	direction_in_paper	label_in_figure	probe_rows	note
+CD24	up	CD24	1	
+KRT19	up	KRT19	1	
+CD9	up	CD9	1	in the upregulated cluster of Fig. 1, but the Discussion text calls CD9 downregulated in tumor
+CDH1	up	CDH1	1	
+TACSTD1	up	TACSTD1	1	old symbol
+TACSTD2	up	TACSTD2	1	
+SLC39A6	up	SLC39A6	1	
+IGL@	up	IGL@ /// IGLJ3..	1	label is cut off in the figure; immunoglobulin lambda locus
+SCGB2A2	up	SCGB2A2	1	
+ACACB	down	ACACB	2	
+LPL	down	LPL	2	
+CD36	down	CD36	2	
+ADIPOQ	down	ADIPOQ	1	
+ADH1B	down	ADH1B /// ADH1C	2	probe set shared with ADH1C; counted as one gene
+FABP4	down	FABP4	1	
+AKR1C1	down	AKR1C1	2	
+AKR1C2	down	AKR1C2	1	
+ABCA8	down	ABCA8	1	
+CFD	down	CFD	1	
+GYG2	down	GYG2	1	
+ACSL1	down	ACSL1	1	
+PRKAR2B	down	PRKAR2B	1	
+SORBS1	down	SORBS1	1	
+FHL1	down	FHL1	1	
+LEP	down	LEP	1	
+PCOLCE2	down	PCOLCE2	1	
+DPT	down	DPT	1	
+AKR1C3	down	AKR1C3	1	
+RBP4	down	RBP4	1	
+SAA1	down	SAA1 /// SAA2	1	probe set shared with SAA2; counted as one gene
+HBB	down	HBB	3	
+HBA1	down	HBA1	1	
+HBA2	down	HBA2	1	

@@ -24,6 +24,11 @@ row_wilcoxon <- function(x, is_tumor) {
   data.table(wilcox_w = w, wilcox_p = p)
 }
 
+# A formula remembers the environment it was written in. Inside a function that
+# environment holds the whole count matrix, which would be saved along with every
+# cached chunk. Pointing the formula at the global environment avoids that.
+clean_formula <- function(f) { environment(f) <- globalenv(); f }
+
 # DESeq2 on a large cohort, run over chunks of genes so it fits in memory.
 #
 # DESeq() on about 1,200 samples and 27,000 genes needs more than the 7 GB we had.
@@ -45,6 +50,9 @@ deseq_chunked <- function(dds, chunk_genes = 3000, cache = NULL, workers = 1, mi
   idx <- ceiling(seq_len(nrow(dds)) / chunk_genes)
   chunks <- unique(idx)
 
+  # With several workers each chunk is written to a file and read back by the main
+  # process, so a cache folder is always needed then (a temporary one if none is given).
+  if (is.null(cache) && workers > 1) cache <- tempfile("deseq_chunks_")
   # The cache is only valid for exactly this data, design and chunking.
   if (!is.null(cache)) {
     dir.create(cache, recursive = TRUE, showWarnings = FALSE)
@@ -57,18 +65,19 @@ deseq_chunked <- function(dds, chunk_genes = 3000, cache = NULL, workers = 1, mi
   }
   # Run `fun` on every chunk, reusing saved chunks when a cache folder is given.
   per_chunk <- function(stage, fun) {
-    one <- function(l) {
-      f <- if (is.null(cache)) NULL else file.path(cache, sprintf("%s_chunk%03d.rds", stage, l))
-      if (!is.null(f) && file.exists(f)) return(readRDS(f))
-      res <- fun(l)
-      if (!is.null(f)) { saveRDS(res, paste0(f, ".tmp"), compress = FALSE); file.rename(paste0(f, ".tmp"), f) }
-      res
+    chunk_file <- function(l) file.path(cache, sprintf("%s_chunk%03d.rds", stage, l))
+    if (is.null(cache)) return(lapply(chunks, fun))
+    todo <- chunks[!file.exists(chunk_file(chunks))]
+    compute <- function(l) {
+      f <- chunk_file(l)
+      saveRDS(fun(l), paste0(f, ".tmp"), compress = FALSE); file.rename(paste0(f, ".tmp"), f)
+      TRUE
     }
-    parts <- if (workers > 1) parallel::mclapply(chunks, one, mc.cores = workers, mc.preschedule = FALSE)
-             else lapply(chunks, one)
-    failed <- sapply(parts, inherits, "try-error") | sapply(parts, is.null)
-    if (any(failed)) stop("chunk(s) failed in stage ", stage, ": ", paste(chunks[failed], collapse = ", "))
-    parts
+    done <- if (workers > 1) parallel::mclapply(todo, compute, mc.cores = workers, mc.preschedule = FALSE)
+            else lapply(todo, compute)
+    ok <- vapply(done, isTRUE, logical(1))
+    if (!all(ok)) stop("chunk(s) failed in stage ", stage, ": ", paste(todo[!ok], collapse = ", "))
+    lapply(chunks, function(l) readRDS(chunk_file(l)))
   }
 
   parts <- per_chunk("gene_dispersions", function(l) estimateDispersionsGeneEst(dds[idx == l, ], quiet = TRUE))
@@ -127,7 +136,8 @@ run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, cac
     stopifnot(identical(out$ensembl, rownames(counts)), identical(attr(out, "samples"), samples$sample))
   } else {
     say("unpaired model: ", ncol(counts), " samples (", sum(cond == "tumor"), " tumor, ", sum(cond == "normal"), " normal)")
-    dds <- DESeqDataSetFromMatrix(counts, data.frame(condition = cond, row.names = samples$sample), ~ condition)
+    dds <- DESeqDataSetFromMatrix(counts, data.frame(condition = cond, row.names = samples$sample),
+                                  clean_formula(~ condition))
     dds <- deseq_chunked(dds, chunk_genes, cache = sub_cache("unpaired"), workers = workers)
     stopifnot(coef_name %in% resultsNames(dds))
     # the 2-fold claim is the hypothesis being tested, not a cutoff applied afterwards
@@ -158,7 +168,7 @@ run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, cac
   pcounts <- counts[, ps$sample]
   pcol <- data.frame(patient = factor(make.names(ps$patient)),   # "-" is not safe in design column names
                      condition = factor(ps$condition, levels = c("normal", "tumor")), row.names = ps$sample)
-  pdds <- DESeqDataSetFromMatrix(pcounts, pcol, ~ patient + condition)
+  pdds <- DESeqDataSetFromMatrix(pcounts, pcol, clean_formula(~ patient + condition))
   pdds <- deseq_chunked(pdds, chunk_genes = min(chunk_genes, 1000), cache = sub_cache("paired"), workers = workers)
   stopifnot(coef_name %in% resultsNames(pdds))
   pthr <- results(pdds, name = coef_name, lfcThreshold = LFC_THRESHOLD, altHypothesis = "greaterAbs", alpha = ALPHA)
