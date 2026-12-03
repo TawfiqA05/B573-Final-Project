@@ -19,9 +19,23 @@ Our proposal (Oct 14, 2026) is the plan of record. Every change from it is liste
 - What we did: `clusterProfiler::enricher()` with the human pathway-to-gene list saved from the KEGG REST service (`rest.kegg.jp/link/pathway/hsa`, `list/pathway/hsa`) on Dec 2, 2026, instead of `enrichKEGG()`, which fetches the same lists live.
 - Why: the machine that ran R could not reach KEGG. Same test, same data source, and the saved file makes the result repeatable.
 
+## D4. DESeq2 run over chunks of genes
+- Proposal: DESeq2 on the full count matrix, on Quartz.
+- What we did: `DESeq()` on 1,194 samples and 27,023 genes needed more memory than the 7 GB we had (see D1). We ran the same DESeq2 steps over chunks of genes, the way DESeq2's own parallel mode (`DESeq(parallel = TRUE)`) splits the work: size factors, the dispersion trend and the dispersion prior are estimated from all genes, and everything else is done chunk by chunk (`scripts/de_functions.R`).
+- Effect on results: none. `tests/test_chunked_deseq.R` compares the chunked run with a plain `DESeq()` call on a subset that fits in memory (400 samples, 4,005 genes, unpaired and paired designs) and finds identical fold changes, statistics, p-values, adjusted p-values, dispersions and shrunken fold changes.
+
+## D5. Volcano plot shows unshrunken fold changes
+- Proposal: use `lfcShrink` for plots and for sorting the results tables.
+- What we did: the tables are still sorted by the apeglm-shrunken fold change, but the TCGA volcano plot shows the unshrunken estimate from the unpaired model.
+- Why: apeglm works on the original counts, while DESeq2's test works on counts in which extreme outlier samples have been replaced. For a small number of genes with a few extreme samples (muscle genes such as MB and MYLK2, which are very high in a handful of normal samples) the two estimates have opposite signs. Plotting the shrunken value would put those DEGs on the wrong side of the plot. The counts are in `results/numbers.json` (`de.tcga_shrunk_sign_differs`, `de.tcga_shrunk_sign_differs_degs`).
+- Effect on results: none on any test or gene list. Only the x-axis of one figure.
+
 ## Clarifications (points the proposal left open)
 - C1. Female only: a patient with no sex recorded in GDC is dropped, since we cannot confirm the filter.
 - C2. "Most total reads" for choosing between aliquots is the sum of the `unstranded` gene counts in the file.
 - C3. An Ensembl ID that maps to more than one Entrez ID is treated as unmapped for the Entrez-based steps. The `_PAR_Y` gene copies are dropped.
 - C4. Fisher's exact test is one-sided (more overlap than expected by chance).
 - C5. A batch factor counts as "large" at adjusted R squared of 0.30 or more on PC1 or PC2 after removing the tumor/normal effect. This threshold was set before looking at the data.
+- C6. Cross-validation folds keep both samples of a patient in the same fold (stratified by tumor/normal). The proposal said stratified 5-fold; keeping patients together is stricter and is needed to fit the paired model inside a fold.
+- C7. "Sits with the wrong group" in QC means most of a sample's 10 nearest neighbours in the first 10 principal components have the other label. "Far from the rest" means a robust z-score above 5 on PC1, PC2 or PC3. Flagged samples are listed in `results/tables/qc_flagged_samples.tsv`. We drop a sample only for a technical reason (fewer than 10 million assigned reads); none met it.
+- C8. The 2-fold test uses `altHypothesis = "greaterAbs"`. Genes that DESeq2's independent filtering or Cook's distance step leaves without an adjusted p-value count as not significant.

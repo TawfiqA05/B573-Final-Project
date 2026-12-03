@@ -72,7 +72,11 @@ numbers <- list(
   "de.tcga_standard_deseq2_and_wilcoxon" = sum(sig_std & res$pass_wilcoxon),
   "de.tcga_standard_deseq2_only" = sum(sig_std & !res$pass_wilcoxon),
   "de.tcga_wilcoxon_only" = sum(!sig_std & res$pass_wilcoxon),
-  "de.tcga_wilcoxon_check_max_log10_p_difference" = signif(check, 2)
+  "de.tcga_wilcoxon_check_max_log10_p_difference" = signif(check, 2),
+  # apeglm shrinkage works on the original counts, DESeq2's test on counts with outliers
+  # replaced, so for a few genes with extreme outlier samples the two disagree on the sign
+  "de.tcga_shrunk_sign_differs" = res[sign(lfc_shrunk) != sign(lfc_unpaired), .N],
+  "de.tcga_shrunk_sign_differs_degs" = res[is_deg == TRUE & sign(lfc_shrunk) != sign(lfc_unpaired), .N]
 )
 write_json(numbers, file.path(root, "results", "numbers", "06_de_tcga.json"), auto_unbox = TRUE, pretty = TRUE, digits = NA)
 str(numbers); cat("minutes:", minutes, "\n")

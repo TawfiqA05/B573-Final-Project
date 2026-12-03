@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # Check that deseq_chunked() in scripts/de_functions.R gives the same answer as a
 # plain DESeq() call. Run on a subset small enough for DESeq() to fit in memory:
-# all normal samples, 288 tumors, 4,000 genes, in chunks of 1,000 genes.
+# all normal samples, 288 tumors, 4,005 genes, in chunks of 1,000 genes.
 # Both the unpaired design and the paired design are checked.
 #
 # Usage: Rscript tests/test_chunked_deseq.R     (prints CHUNKED_EQUALS_DESEQ on success)
@@ -13,7 +13,7 @@ counts <- readRDS(file.path(root, "data", "processed", "tcga_counts_filtered.rds
 s <- fread(file.path(root, "data", "processed", "tcga_samples.tsv"))[, .(sample, patient, condition, paired)]
 set.seed(42)
 keep <- s[condition == "normal" | sample %in% sample(s[condition == "tumor", sample], 288)]
-genes <- sort(sample(nrow(counts), 4000))
+genes <- sort(sample(nrow(counts), 4005))   # 4,005 so the last chunk is tiny and has no replaced outliers
 
 compare <- function(a, b, label) {
   for (args in list(list(), list(lfcThreshold = 1, altHypothesis = "greaterAbs"))) {
@@ -25,6 +25,10 @@ compare <- function(a, b, label) {
     }
   }
   stopifnot(isTRUE(all.equal(dispersions(a), dispersions(b), tolerance = 1e-8)))
+  # shrunken fold changes (used for plots) must agree too
+  sa <- lfcShrink(a, coef = "condition_tumor_vs_normal", type = "apeglm", quiet = TRUE)$log2FoldChange
+  sb <- lfcShrink(b, coef = "condition_tumor_vs_normal", type = "apeglm", quiet = TRUE)$log2FoldChange
+  if (!isTRUE(all.equal(sa, sb, tolerance = 1e-6))) stop(label, ": shrunken fold changes differ")
   cat(label, ": identical results for", nrow(a), "genes x", ncol(a), "samples;",
       sum(mcols(a)$replace, na.rm = TRUE), "genes had outlier counts replaced\n")
 }

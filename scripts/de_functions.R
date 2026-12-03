@@ -97,18 +97,22 @@ deseq_chunked <- function(dds, chunk_genes = 3000, cache = NULL, workers = 1, mi
     }
     sub
   })
-  # A chunk in which no count was replaced lacks the two "replace" assays. Give it
-  # the values a whole-matrix run would have (unchanged counts and Cook's distances)
-  # so the chunks can be stacked.
+  # DESeq2's outlier step leaves different assays behind depending on whether any
+  # count was replaced: "replaceCounts" and "replaceCooks" if so, a leftover
+  # "originalCounts" if not. When some chunks had replacements and others had none,
+  # give the latter what a whole-matrix run would hold for those genes (unchanged
+  # counts and Cook's distances) so all chunks have the same assays and can be stacked.
   if (any(sapply(parts, function(x) "replaceCounts" %in% assayNames(x)))) {
     parts <- lapply(parts, function(x) {
       if (!"replaceCounts" %in% assayNames(x)) {
         assays(x, withDimnames = FALSE)[["replaceCounts"]] <- counts(x)
         assays(x, withDimnames = FALSE)[["replaceCooks"]] <- assays(x)[["cooks"]]
+        assays(x)[["originalCounts"]] <- NULL
       }
       x
     })
   }
+  stopifnot(length(unique(lapply(parts, assayNames))) == 1)
   dds <- do.call(rbind, parts); rm(parts); gc(verbose = FALSE)
   metadata(dds) <- metadata(dds)[unique(names(metadata(dds)))]
   metadata(dds)[["version"]] <- packageVersion("DESeq2")
@@ -120,8 +124,11 @@ deseq_chunked <- function(dds, chunk_genes = 3000, cache = NULL, workers = 1, mi
 #   samples  data.table with columns sample, patient, condition ("normal"/"tumor")
 # Returns one row per gene. Reference level is normal, so a positive log2 fold
 # change means higher in tumor.
+#   workers  cores for the paired model. The unpaired model has five times as many
+#            samples and needs much more memory per chunk, so it gets its own
+#            setting (workers_unpaired), which we keep at 1 on a 7 GB machine.
 run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, cache = NULL, workers = 1,
-                        verbose = TRUE) {
+                        workers_unpaired = 1, verbose = TRUE) {
   stopifnot(identical(colnames(counts), samples$sample))
   say <- function(...) if (verbose) message(format(Sys.time(), "%H:%M:%S "), ...)
   sub_cache <- function(name) if (is.null(cache)) NULL else file.path(cache, name)
@@ -132,13 +139,13 @@ run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, cac
   unpaired_file <- sub_cache("unpaired_table.rds")
   if (!is.null(unpaired_file) && file.exists(unpaired_file)) {
     say("unpaired model: using saved results")
-    out <- readRDS(unpaired_file)
+    out <- copy(readRDS(unpaired_file))   # copy(): a table read from disk has no room for new columns
     stopifnot(identical(out$ensembl, rownames(counts)), identical(attr(out, "samples"), samples$sample))
   } else {
     say("unpaired model: ", ncol(counts), " samples (", sum(cond == "tumor"), " tumor, ", sum(cond == "normal"), " normal)")
     dds <- DESeqDataSetFromMatrix(counts, data.frame(condition = cond, row.names = samples$sample),
                                   clean_formula(~ condition))
-    dds <- deseq_chunked(dds, chunk_genes, cache = sub_cache("unpaired"), workers = workers)
+    dds <- deseq_chunked(dds, chunk_genes, cache = sub_cache("unpaired"), workers = workers_unpaired)
     stopifnot(coef_name %in% resultsNames(dds))
     # the 2-fold claim is the hypothesis being tested, not a cutoff applied afterwards
     thr <- results(dds, name = coef_name, lfcThreshold = LFC_THRESHOLD, altHypothesis = "greaterAbs", alpha = ALPHA)

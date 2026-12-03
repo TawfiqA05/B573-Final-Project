@@ -1,0 +1,7 @@
+entrez	symbol	expected_in_tumor	source	tcga_lfc	tcga_padj_standard	tcga_deg	gse_lfc	gse_padj	tcga_as_expected	gse_as_expected	pass
+3952	LEP	down	proposal; named in the abstract of Pau Ni et al. (2010)	-6.09741138134008	1.88053391914006e-114	TRUE	-1.08443220277602	2.82347683981615e-12	TRUE	TRUE	TRUE
+4023	LPL	down	proposal; named in the abstract of Pau Ni et al. (2010)	-4.67574577186552	1.65954643492125e-173	TRUE	-1.31035177411533	1.37769931765119e-12	TRUE	TRUE	TRUE
+948	CD36	down	proposal; named in the abstract of Pau Ni et al. (2010)	-4.16789870469058	1.43963697729113e-116	TRUE	-1.47061512628075	4.61980077567307e-12	TRUE	TRUE	TRUE
+1645	AKR1C1	down	proposal; named in the abstract of Pau Ni et al. (2010)	-3.41602464539286	6.1780048060346e-68	TRUE	-1.35184000800335	3.49109928037953e-12	TRUE	TRUE	TRUE
+1646	AKR1C2	down	proposal; named in the abstract of Pau Ni et al. (2010)	-3.02132504667139	1.93035847706749e-38	TRUE	-1.40013066903269	1.81159577502733e-12	TRUE	TRUE	TRUE
+8644	AKR1C3	down	proposal; named in the abstract of Pau Ni et al. (2010)	-2.31999335744724	1.34038319094603e-58	TRUE	-1.19081109042678	2.2428513523852e-09	TRUE	TRUE	TRUE

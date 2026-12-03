@@ -108,56 +108,65 @@ def fig_batch():
     save(fig, "figS2_tcga_batch_check")
 
 
-def label_points(ax, xs, ys, names, color="black"):
-    """Simple labels placed to the outside of each point, staggered to limit overlap."""
-    order = np.argsort(-np.asarray(ys))
-    for j, i in enumerate(order):
-        dx = 0.25 if xs[i] > 0 else -0.25
-        ax.annotate(names[i], (xs[i], ys[i]), xytext=(xs[i] + dx * (1 + 0.6 * (j % 3)), ys[i]),
-                    fontsize=11, color=color, ha="left" if xs[i] > 0 else "right", va="center",
-                    arrowprops=dict(arrowstyle="-", color="0.4", lw=0.6))
+def label_points(ax, xs, ys, names):
+    """Labels in a tidy column at the outer edge of the plot, joined to their points by thin lines."""
+    xs, ys = np.asarray(xs), np.asarray(ys)
+    x0, x1 = ax.get_xlim(); y0, y1 = ax.get_ylim()
+    for side in (-1, 1):
+        idx = [i for i in np.argsort(-ys) if (xs[i] > 0) == (side > 0)]
+        slots = np.linspace(y1 - 0.04 * (y1 - y0), y1 - 0.42 * (y1 - y0), max(len(idx), 2))
+        for slot, i in zip(slots, idx):
+            xt = x1 - 0.02 * (x1 - x0) if side > 0 else x0 + 0.02 * (x1 - x0)
+            ax.annotate(names[i], (xs[i], ys[i]), xytext=(xt, slot), fontsize=12,
+                        ha="right" if side > 0 else "left", va="center",
+                        arrowprops=dict(arrowstyle="-", color="0.35", lw=0.7, shrinkA=1, shrinkB=2))
 
 
 def fig_volcano():
     de = num("06_de_tcga"); g7 = num("07_de_gse15852")
     t = pd.read_csv(TABLES / "tcga_de_results.tsv.gz", sep="\t")
     g = pd.read_csv(TABLES / "gse15852_de_results.tsv", sep="\t")
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6.3))
+    fig, axes = plt.subplots(1, 2, figsize=(14.5, 6.8))
 
-    # TCGA: shrunken fold change (plots only) against the adjusted p-value of the
-    # test we used, which asks whether the change is larger than 2-fold.
+    # TCGA: the fold change and the adjusted p-value of the test we used, which asks
+    # whether the change is larger than 2-fold (see deviations.md, D5, for why the
+    # fold change shown is the unshrunken one).
     ax = axes[0]
     p = t.padj_threshold_unpaired.fillna(1.0).to_numpy()
     floor = p[p > 0].min()
     y = -np.log10(np.maximum(p, floor))          # p-values that underflow to 0 are drawn at the smallest value seen
-    x = t.lfc_shrunk.to_numpy()
+    x = t.lfc_unpaired.to_numpy()
     deg = t.is_deg.to_numpy(); up = deg & (t.direction == "up").to_numpy(); dn = deg & (t.direction == "down").to_numpy()
-    ax.scatter(x[~deg], y[~deg], s=5, c=OTHER, linewidths=0, rasterized=True)
+    ax.scatter(x[~deg], y[~deg], s=5, c=OTHER, linewidths=0, rasterized=True, label="Not a DEG")
     ax.scatter(x[up], y[up], s=7, c=UP, linewidths=0, rasterized=True, label=f"Higher in tumor ({de['de.tcga_degs_up']:,})")
     ax.scatter(x[dn], y[dn], s=7, c=DOWN, marker="s", linewidths=0, rasterized=True,
                label=f"Lower in tumor ({de['de.tcga_degs_down']:,})")
     for v in (-1, 1):
         ax.axvline(v, color="black", ls=":", lw=1)
-    ax.set_xlabel("log2 fold change, tumor vs normal (shrunken)")
+    ax.set_xlabel("log2 fold change, tumor vs normal")
     ax.set_ylabel("-log10 adjusted p (test of more than 2-fold)")
     ax.set_title(f"TCGA-BRCA: {de['de.tcga_degs']:,} DEGs of {de['de.tcga_genes_tested']:,} genes")
-    ax.legend(frameon=False, loc="upper center", markerscale=2.5)
+    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=3, markerscale=2.5,
+              handletextpad=0.2, columnspacing=1.0)
 
     # GSE15852: limma, paired
     ax = axes[1]
     yg = -np.log10(g.padj.to_numpy()); xg = g.lfc.to_numpy()
     sig = g.significant.to_numpy(); gu = sig & (xg > 0); gd = sig & (xg < 0)
-    ax.scatter(xg[~sig], yg[~sig], s=6, c=OTHER, linewidths=0, rasterized=True)
+    ax.scatter(xg[~sig], yg[~sig], s=6, c=OTHER, linewidths=0, rasterized=True, label="Not significant")
     ax.scatter(xg[gu], yg[gu], s=9, c=UP, linewidths=0, rasterized=True, label=f"Higher in tumor ({g7['de.gse_significant_up']:,})")
     ax.scatter(xg[gd], yg[gd], s=9, c=DOWN, marker="s", linewidths=0, rasterized=True,
                label=f"Lower in tumor ({g7['de.gse_significant_down']:,})")
     ax.axhline(-np.log10(0.05), color="black", ls=":", lw=1)
+    lim = np.abs(xg).max() * 1.55
+    ax.set_xlim(-lim, lim); ax.set_ylim(-0.4, yg.max() * 1.06)
     top = g.reindex(g.t.abs().sort_values(ascending=False).index).head(8)
     label_points(ax, top.lfc.to_numpy(), -np.log10(top.padj.to_numpy()), top.symbol.tolist())
     ax.set_xlabel("log2 fold change, tumor vs normal (paired)")
     ax.set_ylabel("-log10 adjusted p")
     ax.set_title(f"GSE15852: {g7['de.gse_significant']:,} of {g7['de.gse_genes_tested']:,} genes at FDR 5%")
-    ax.legend(frameon=False, loc="upper center", markerscale=2)
+    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=3, markerscale=2,
+              handletextpad=0.2, columnspacing=1.0)
     fig.tight_layout()
     save(fig, "fig2_volcano")
 
@@ -182,7 +191,7 @@ def fig_scatter():
     ax.set_ylabel("GSE15852 log2 fold change (microarray)")
     ax.set_title(f"{rep['rep.shared_genes']:,} genes measured on both platforms\n"
                  f"Spearman rho = {rep['rep.spearman_rho']:.2f}")
-    ax.legend(frameon=False, loc="upper left", fontsize=12, markerscale=1.8)
+    ax.legend(frameon=False, loc="lower right", fontsize=12, markerscale=1.8)
     fig.tight_layout()
     save(fig, "fig3_cross_platform_scatter")
 
