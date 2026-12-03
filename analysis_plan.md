@@ -115,9 +115,9 @@ GSE15852 (`07_de_gse15852.R`), limma: design `~ patient + condition`, `lmFit`, `
 Only if time allows: whether the consensus genes change in the same direction in each PAM50 subtype against normal.
 
 ### 10. Figures and numbers
-- Figures (`13_figures.py`): PCA plots, volcano plots, cross-platform scatter, consensus heatmap, enrichment dot plot, ROC curves. Colorblind-safe (Okabe-Ito), PNG at 300 dpi plus PDF.
-- Every reported number is written by a script to `results/numbers/` and merged into `results/numbers.json` (`14_collect_numbers.py`). Nothing is typed by hand.
-- `results/summary.md` lists the main findings with the numbers.json key each one comes from, and `15_check_summary.py` checks them.
+- Figures (`13_figures_python.py`, `14_figures_r.R`): PCA plots, volcano plots, cross-platform scatter, consensus heatmap, enrichment dot plot, ROC curves. Colorblind-safe (Okabe-Ito), PNG at 300 dpi plus PDF.
+- Every reported number is written by a script to `results/numbers/` and merged into `results/numbers.json` (`15_collect_numbers.py`). Nothing is typed by hand.
+- `results/summary.md` lists the main findings with the numbers.json key each one comes from, and `16_check_summary.py` checks them.
 
 ## Positive controls
 Checked after step 5 and step 7, written to `results/tables/positive_controls.tsv`:
@@ -130,3 +130,6 @@ If one goes the other way, we stop and find out why before moving on.
 - Seeds are fixed in every script that uses random numbers.
 - `env/` holds `environment.yml`, `conda list`, `pip freeze` and R `sessionInfo()`.
 - The README says how to run everything from the raw files and which script makes which figure and table.
+
+## Note added after the plan was written
+The script names in section 10 were updated when the figure script was split into a Python part and an R part (Dec 2, 2026). Nothing else in this plan was changed after the analysis started. Changes in what we actually did are in `deviations.md`.
