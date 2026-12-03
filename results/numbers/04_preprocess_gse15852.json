@@ -1,0 +1,14 @@
+{
+  "gse.samples": 86,
+  "gse.tumor": 43,
+  "gse.normal": 43,
+  "gse.pairs": 43,
+  "gse.cel_files": 86,
+  "gse.cel_md5_checked": 86,
+  "gse.probe_sets": 22283,
+  "gse.probe_sets_affx": 68,
+  "gse.probe_sets_no_entrez": 1169,
+  "gse.probe_sets_several_entrez": 836,
+  "gse.probe_sets_lower_duplicate": 7560,
+  "gse.genes": 12650
+}

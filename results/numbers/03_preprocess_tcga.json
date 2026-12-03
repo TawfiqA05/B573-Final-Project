@@ -1,0 +1,14 @@
+{
+  "tcga.genes_in_files": 60660,
+  "tcga.genes_par_y_dropped": 44,
+  "tcga.ensembl_with_one_entrez": 35862,
+  "tcga.ensembl_with_several_entrez": 447,
+  "tcga.ensembl_without_entrez": 24307,
+  "tcga.ensembl_dropped_shared_entrez": 34,
+  "tcga.genes_before_expression_filter": 60582,
+  "tcga.genes_dropped_low_counts": 33559,
+  "tcga.genes_tested": 27023,
+  "tcga.genes_tested_with_entrez": 20446,
+  "tcga.genes_tested_protein_coding": 17030,
+  "tcga.genes_tested_lncRNA": 6438
+}
