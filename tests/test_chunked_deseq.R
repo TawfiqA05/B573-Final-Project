@@ -33,6 +33,10 @@ compare <- function(a, b, label) {
 cond <- factor(keep$condition, levels = c("normal", "tumor"))
 dds <- DESeqDataSetFromMatrix(counts[genes, keep$sample], data.frame(condition = cond, row.names = keep$sample), ~ condition)
 compare(DESeq(dds, quiet = TRUE), deseq_chunked(dds, chunk_genes = 1000), "unpaired")
+# the same with two workers and a cache folder, run twice: fresh, then resumed from the cache
+tmp <- tempfile("deseq_cache_")
+compare(DESeq(dds, quiet = TRUE), deseq_chunked(dds, chunk_genes = 1000, cache = tmp, workers = 2), "unpaired, 2 workers, cache")
+compare(DESeq(dds, quiet = TRUE), deseq_chunked(dds, chunk_genes = 1000, cache = tmp, workers = 2), "unpaired, resumed from cache")
 
 # paired
 ps <- keep[patient %in% keep[, .N, by = patient][N == 2, patient]]

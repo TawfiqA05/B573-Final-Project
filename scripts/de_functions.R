@@ -32,19 +32,51 @@ row_wilcoxon <- function(x, is_tumor) {
 # do what DESeq2's own parallel mode does (DESeq2:::DESeqParallel, used by
 # DESeq(parallel = TRUE)): size factors on everything, gene-wise dispersions per
 # chunk, the trend and the prior on everything, then final dispersions, the Wald
-# test and DESeq2's outlier refit per chunk. The only difference from the parallel
-# mode is that the chunks run one after another instead of at the same time.
+# test and DESeq2's outlier refit per chunk. The difference from the parallel mode
+# is the chunking: we use many small chunks and run only a few at a time, so memory
+# stays low.
 # tests/test_chunked_deseq.R checks that this gives the same results as DESeq().
-deseq_chunked <- function(dds, chunk_genes = 3000, min_replicates_for_replace = 7) {
+#
+# Two practical additions: the chunks can run on several cores (workers), and each
+# finished chunk can be saved to a cache folder, so a run that is interrupted picks
+# up where it stopped instead of starting over.
+deseq_chunked <- function(dds, chunk_genes = 3000, cache = NULL, workers = 1, min_replicates_for_replace = 7) {
   dds <- estimateSizeFactors(dds)
   idx <- ceiling(seq_len(nrow(dds)) / chunk_genes)
   chunks <- unique(idx)
-  parts <- lapply(chunks, function(l) estimateDispersionsGeneEst(dds[idx == l, ], quiet = TRUE))
+
+  # The cache is only valid for exactly this data, design and chunking.
+  if (!is.null(cache)) {
+    dir.create(cache, recursive = TRUE, showWarnings = FALSE)
+    key <- list(samples = colnames(dds), genes = rownames(dds), design = deparse(design(dds)),
+                chunk_genes = chunk_genes, column_sums = unname(colSums(counts(dds))))
+    key_file <- file.path(cache, "key.rds")
+    if (file.exists(key_file)) {
+      if (!identical(readRDS(key_file), key)) stop("cache folder holds results for different data: ", cache)
+    } else saveRDS(key, key_file)
+  }
+  # Run `fun` on every chunk, reusing saved chunks when a cache folder is given.
+  per_chunk <- function(stage, fun) {
+    one <- function(l) {
+      f <- if (is.null(cache)) NULL else file.path(cache, sprintf("%s_chunk%03d.rds", stage, l))
+      if (!is.null(f) && file.exists(f)) return(readRDS(f))
+      res <- fun(l)
+      if (!is.null(f)) { saveRDS(res, paste0(f, ".tmp"), compress = FALSE); file.rename(paste0(f, ".tmp"), f) }
+      res
+    }
+    parts <- if (workers > 1) parallel::mclapply(chunks, one, mc.cores = workers, mc.preschedule = FALSE)
+             else lapply(chunks, one)
+    failed <- sapply(parts, inherits, "try-error") | sapply(parts, is.null)
+    if (any(failed)) stop("chunk(s) failed in stage ", stage, ": ", paste(chunks[failed], collapse = ", "))
+    parts
+  }
+
+  parts <- per_chunk("gene_dispersions", function(l) estimateDispersionsGeneEst(dds[idx == l, ], quiet = TRUE))
   dds <- do.call(rbind, parts); rm(parts); gc(verbose = FALSE)
   metadata(dds) <- metadata(dds)[unique(names(metadata(dds)))]
   dds <- estimateDispersionsFit(dds, fitType = "parametric", quiet = TRUE)
   prior_var <- estimateDispersionsPriorVar(dds)
-  parts <- lapply(chunks, function(l) {
+  parts <- per_chunk("fit_and_test", function(l) {
     sub <- estimateDispersionsMAP(dds[idx == l, ], dispPriorVar = prior_var, quiet = TRUE)
     sub <- nbinomWaldTest(sub, betaPrior = FALSE, quiet = TRUE)
     # Same condition and same function DESeq() uses for its Cook's distance outlier
@@ -54,7 +86,6 @@ deseq_chunked <- function(dds, chunk_genes = 3000, min_replicates_for_replace = 
                                            minReplicatesForReplace = min_replicates_for_replace,
                                            modelMatrix = NULL)
     }
-    gc(verbose = FALSE)
     sub
   })
   # A chunk in which no count was replaced lacks the two "replace" assays. Give it
@@ -80,35 +111,44 @@ deseq_chunked <- function(dds, chunk_genes = 3000, min_replicates_for_replace = 
 #   samples  data.table with columns sample, patient, condition ("normal"/"tumor")
 # Returns one row per gene. Reference level is normal, so a positive log2 fold
 # change means higher in tumor.
-run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, verbose = TRUE) {
+run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, cache = NULL, workers = 1,
+                        verbose = TRUE) {
   stopifnot(identical(colnames(counts), samples$sample))
   say <- function(...) if (verbose) message(format(Sys.time(), "%H:%M:%S "), ...)
+  sub_cache <- function(name) if (is.null(cache)) NULL else file.path(cache, name)
   cond <- factor(samples$condition, levels = c("normal", "tumor"))
+  coef_name <- "condition_tumor_vs_normal"
 
   # ---- Unpaired model: every tumor against every normal ----
-  say("unpaired model: ", ncol(counts), " samples (", sum(cond == "tumor"), " tumor, ", sum(cond == "normal"), " normal)")
-  dds <- DESeqDataSetFromMatrix(counts, data.frame(condition = cond, row.names = samples$sample), ~ condition)
-  dds <- deseq_chunked(dds, chunk_genes)
-  coef_name <- "condition_tumor_vs_normal"
-  stopifnot(coef_name %in% resultsNames(dds))
-  # the 2-fold claim is the hypothesis being tested, not a cutoff applied afterwards
-  thr <- results(dds, name = coef_name, lfcThreshold = LFC_THRESHOLD, altHypothesis = "greaterAbs", alpha = ALPHA)
-  std <- results(dds, name = coef_name, alpha = ALPHA)   # standard test: used for ranking only
-  out <- data.table(ensembl = rownames(counts), base_mean = std$baseMean,
-                    lfc_unpaired = std$log2FoldChange, lfc_se_unpaired = std$lfcSE,
-                    wald_stat = std$stat, padj_standard = std$padj,
-                    p_threshold_unpaired = thr$pvalue, padj_threshold_unpaired = thr$padj)
-  if (shrink) {
-    say("shrinking fold changes (plots and sorting only)")
-    out[, lfc_shrunk := lfcShrink(dds, coef = coef_name, type = "apeglm", quiet = TRUE)$log2FoldChange]
+  unpaired_file <- sub_cache("unpaired_table.rds")
+  if (!is.null(unpaired_file) && file.exists(unpaired_file)) {
+    say("unpaired model: using saved results")
+    out <- readRDS(unpaired_file)
+    stopifnot(identical(out$ensembl, rownames(counts)), identical(attr(out, "samples"), samples$sample))
+  } else {
+    say("unpaired model: ", ncol(counts), " samples (", sum(cond == "tumor"), " tumor, ", sum(cond == "normal"), " normal)")
+    dds <- DESeqDataSetFromMatrix(counts, data.frame(condition = cond, row.names = samples$sample), ~ condition)
+    dds <- deseq_chunked(dds, chunk_genes, cache = sub_cache("unpaired"), workers = workers)
+    stopifnot(coef_name %in% resultsNames(dds))
+    # the 2-fold claim is the hypothesis being tested, not a cutoff applied afterwards
+    thr <- results(dds, name = coef_name, lfcThreshold = LFC_THRESHOLD, altHypothesis = "greaterAbs", alpha = ALPHA)
+    std <- results(dds, name = coef_name, alpha = ALPHA)   # standard test: used for ranking only
+    out <- data.table(ensembl = rownames(counts), base_mean = std$baseMean,
+                      lfc_unpaired = std$log2FoldChange, lfc_se_unpaired = std$lfcSE,
+                      wald_stat = std$stat, padj_standard = std$padj,
+                      p_threshold_unpaired = thr$pvalue, padj_threshold_unpaired = thr$padj)
+    if (shrink) {
+      say("shrinking fold changes (plots and sorting only)")
+      out[, lfc_shrunk := lfcShrink(dds, coef = coef_name, type = "apeglm", quiet = TRUE)$log2FoldChange]
+    }
+    # ---- Wilcoxon rank-sum test on DESeq2-normalized counts ----
+    say("Wilcoxon rank-sum test")
+    w <- row_wilcoxon(counts(dds, normalized = TRUE), cond == "tumor")
+    out[, `:=`(wilcox_p = w$wilcox_p, wilcox_padj = p.adjust(w$wilcox_p, method = "BH"))]
+    attr(out, "samples") <- samples$sample
+    if (!is.null(unpaired_file)) saveRDS(out, unpaired_file)
+    rm(dds); gc(verbose = FALSE)
   }
-
-  # ---- Wilcoxon rank-sum test on DESeq2-normalized counts ----
-  say("Wilcoxon rank-sum test")
-  norm <- counts(dds, normalized = TRUE)
-  w <- row_wilcoxon(norm, cond == "tumor")
-  out[, `:=`(wilcox_p = w$wilcox_p, wilcox_padj = p.adjust(w$wilcox_p, method = "BH"))]
-  rm(dds, norm); gc(verbose = FALSE)
 
   # ---- Paired model: matched patients only, each tumor against that patient's normal ----
   both <- samples[, .(n = uniqueN(condition)), by = patient][n == 2, patient]
@@ -119,7 +159,7 @@ run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, ver
   pcol <- data.frame(patient = factor(make.names(ps$patient)),   # "-" is not safe in design column names
                      condition = factor(ps$condition, levels = c("normal", "tumor")), row.names = ps$sample)
   pdds <- DESeqDataSetFromMatrix(pcounts, pcol, ~ patient + condition)
-  pdds <- deseq_chunked(pdds, chunk_genes)
+  pdds <- deseq_chunked(pdds, chunk_genes = min(chunk_genes, 1000), cache = sub_cache("paired"), workers = workers)
   stopifnot(coef_name %in% resultsNames(pdds))
   pthr <- results(pdds, name = coef_name, lfcThreshold = LFC_THRESHOLD, altHypothesis = "greaterAbs", alpha = ALPHA)
   out[, `:=`(lfc_paired = pthr$log2FoldChange, lfc_se_paired = pthr$lfcSE,
