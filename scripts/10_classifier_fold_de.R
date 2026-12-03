@@ -59,9 +59,12 @@ run_fold <- function(k) {
   assert_no_leak(train, test)
   s <- samples[sample %in% train, .(sample, patient, condition)]
   message(sprintf("fold %d: %d training samples, %d held out", k, nrow(s), length(test)))
-  res <- run_tcga_de(counts[, s$sample], s, workers = 2, cache = file.path(proc, "cv", sprintf("fold%d_cache", k)))
+  cache <- file.path(proc, "cv", sprintf("fold%d_cache", k))
+  res <- run_tcga_de(counts[, s$sample], s, workers = 2, cache = cache)
   attr(res, "train_samples") <- s$sample
   saveRDS(res, out)
+  # The chunk files (about 1.7 GB per fold) are only there so an interrupted fold can resume.
+  if (file.exists(out)) unlink(cache, recursive = TRUE)
   invisible(out)
 }
 

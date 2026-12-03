@@ -50,7 +50,7 @@ python  scripts/16_check_summary.py
 Rscript scripts/00_session_info.R
 ```
 
-Scripts 06, 10 and 12 keep finished pieces in `data/processed/` and pick up where they stopped if they are interrupted. Everything runs in 7 GB of memory.
+Scripts 06, 10 and 12 keep finished pieces in `data/processed/` and pick up where they stopped if they are interrupted. Everything runs in 7 GB of memory and needs about 10 GB of free disk.
 
 `Rscript tests/test_chunked_deseq.R` prints `CHUNKED_EQUALS_DESEQ` if our memory-saving way of running DESeq2 gives the same answer as `DESeq()` (see deviations.md, D4).
 
