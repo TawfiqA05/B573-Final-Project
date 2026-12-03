@@ -1,0 +1,4 @@
+gene_set	expected_in_tumor	source
+HALLMARK_E2F_TARGETS	up	proposal, Step 6
+HALLMARK_G2M_CHECKPOINT	up	proposal, Step 6
+HALLMARK_ADIPOGENESIS	down	proposal, Step 6

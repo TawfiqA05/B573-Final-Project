@@ -6,13 +6,15 @@
 # Output: results/tables/qc_tcga_pca_scores.tsv, qc_gse15852_pca_scores.tsv
 #         results/tables/qc_tcga_batch_r2.tsv           how much of each PC is explained by condition, site, plate
 #         results/tables/qc_tcga_batch_by_condition.tsv site and plate against tumor/normal (confounding check)
+#         results/tables/qc_pc_condition_auc.tsv        how well each PC separates tumor from normal
+#         results/tables/qc_gse15852_scan_dates.tsv     scan date of each array (from the CEL header)
 #         results/tables/qc_flagged_samples.tsv         samples that sit with the other group or far from the rest
 #         results/figures/qc_tcga_sample_clustering.png/.pdf
 #         results/numbers/05_qc.json
 #
 # The PCA scatter plots themselves are drawn by 13_figures.py from the score tables.
 
-suppressPackageStartupMessages({ library(data.table); library(matrixStats); library(pheatmap); library(jsonlite) })
+suppressPackageStartupMessages({ library(data.table); library(matrixStats); library(pheatmap); library(jsonlite); library(affyio) })
 root <- normalizePath(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), ".."))
 proc <- file.path(root, "data", "processed"); tabs <- file.path(root, "results", "tables")
 figs <- file.path(root, "results", "figures")
@@ -20,6 +22,8 @@ dir.create(tabs, recursive = TRUE, showWarnings = FALSE); dir.create(figs, recur
 
 N_TOP <- 500            # most variable genes, as in the proposal
 BATCH_R2_LARGE <- 0.30  # threshold fixed in analysis_plan.md before looking at the data
+K_NEIGHBOURS <- 10      # for the "sits with the other group" check
+N_PCS <- 10
 
 run_pca <- function(x) {
   top <- order(rowVars(x), decreasing = TRUE)[seq_len(N_TOP)]
@@ -34,13 +38,16 @@ auc <- function(score, is_tumor) {
 }
 adj_r2 <- function(y, f) summary(lm(y ~ f))$adj.r.squared
 
-# For each sample: is it closer to the other group's centre than to its own (PC1-PC2),
-# and is it far from its own group (robust z-score above 5 on PC1, PC2 or PC3)?
+# "Sits with the other group": most of a sample's 10 nearest neighbours in the space
+# of the first 10 PCs carry the other label. (A distance-to-centre rule does not work
+# here: the tumors are spread widely by subtype, so many sit far from their own centre.)
+# "Far from its own group": robust z-score above 5 on PC1, PC2 or PC3.
 flag_samples <- function(scores, condition) {
-  cen <- sapply(c("normal", "tumor"), function(g) colMeans(scores[condition == g, 1:2, drop = FALSE]))
-  d_own   <- sqrt(rowSums((scores[, 1:2] - t(cen[, condition]))^2))
-  other   <- ifelse(condition == "tumor", "normal", "tumor")
-  d_other <- sqrt(rowSums((scores[, 1:2] - t(cen[, other]))^2))
+  d <- as.matrix(dist(scores[, seq_len(N_PCS)])); diag(d) <- Inf
+  same_label <- sapply(seq_len(nrow(d)), function(i) {
+    nn <- order(d[i, ])[seq_len(K_NEIGHBOURS)]
+    mean(condition[nn] == condition[i])
+  })
   z <- sapply(1:3, function(k) {
     out <- numeric(nrow(scores))
     for (g in c("normal", "tumor")) {
@@ -50,8 +57,13 @@ flag_samples <- function(scores, condition) {
     out
   })
   data.table(sample = rownames(scores), condition = condition,
-             closer_to_other_group = d_other < d_own, max_robust_z = round(rowMaxs(z), 2),
+             neighbours_same_label = round(same_label, 2),
+             with_other_group = same_label < 0.5, max_robust_z = round(rowMaxs(z), 2),
              far_from_own_group = rowMaxs(z) > 5)
+}
+pc_auc <- function(scores, is_tumor, dataset) {
+  a <- sapply(1:6, function(k) auc(scores[, k], is_tumor))
+  data.table(dataset = dataset, pc = paste0("PC", 1:6), auc_tumor_vs_normal = round(pmax(a, 1 - a), 3))
 }
 
 # ---------------- TCGA ----------------
@@ -115,7 +127,25 @@ gsc <- data.table(sample = gs$gsm, patient = gs$patient, condition = gs$conditio
 fwrite(gsc, file.path(tabs, "qc_gse15852_pca_scores.tsv"), sep = "\t")
 fl_g <- flag_samples(gp$scores, gs$condition); fl_g[, dataset := "GSE15852"]; fl_g[, assigned_reads := NA]
 
-flags <- rbind(fl_t, fl_g)[closer_to_other_group | far_from_own_group]
+# Scan date of each array, read from the CEL header. Arrays scanned months apart can
+# differ for technical reasons, so we check whether a PC follows the scan date and
+# whether the two arrays of each patient were scanned close together.
+cels <- file.path(proc, "gse15852_cel", paste0(gs$gsm, ".CEL.gz"))
+scan <- sapply(cels, function(f) read.celfile.header(f, info = "full")$ScanDate)
+gs[, scan_date := as.Date(sub(" .*$", "", scan), format = "%m/%d/%y")]
+stopifnot(!anyNA(gs$scan_date))
+gs[, scan_month := format(scan_date, "%Y-%m")]
+fwrite(gs[, .(gsm, patient, condition, scan_date, scan_month)], file.path(tabs, "qc_gse15852_scan_dates.tsv"), sep = "\t")
+pair_gap <- gs[, .(gap_days = as.integer(diff(range(scan_date)))), by = patient]
+gse_r2 <- rbindlist(lapply(1:3, function(k) data.table(
+  pc = paste0("PC", k), adj_r2_condition = adj_r2(gp$scores[, k], gs$condition),
+  adj_r2_scan_month = adj_r2(gp$scores[, k], gs$scan_month), adj_r2_patient = adj_r2(gp$scores[, k], gs$patient))))
+
+aucs <- rbind(pc_auc(pca$scores, is_tumor, "TCGA-BRCA"), pc_auc(gp$scores, gs$condition == "tumor", "GSE15852"))
+fwrite(aucs, file.path(tabs, "qc_pc_condition_auc.tsv"), sep = "\t")
+best <- function(ds) aucs[dataset == ds][which.max(auc_tumor_vs_normal)]
+
+flags <- rbind(fl_t, fl_g)[with_other_group | far_from_own_group]
 # A technical reason to drop a TCGA sample would be a very small library. None is dropped otherwise.
 flags[, technical_problem := !is.na(assigned_reads) & assigned_reads < 1e7]
 flags[, decision := ifelse(technical_problem, "drop", "keep")]
@@ -136,17 +166,31 @@ numbers <- list(
   "qc.tcga_normals_in_tss_without_tumors" = by_batch[factor == "tss" & tumor == 0, sum(normal)],
   "qc.tcga_cluster_normal_like_normals" = unname(cut_tab[as.character(normal_cluster), "normal"]),
   "qc.tcga_cluster_normal_like_tumors" = unname(cut_tab[as.character(normal_cluster), "tumor"]),
-  "qc.tcga_tumors_closer_to_normal_centroid" = fl_t[condition == "tumor" & closer_to_other_group, .N],
-  "qc.tcga_normals_closer_to_tumor_centroid" = fl_t[condition == "normal" & closer_to_other_group, .N],
+  "qc.knn_k" = K_NEIGHBOURS, "qc.knn_pcs" = N_PCS,
+  "qc.tcga_best_pc" = best("TCGA-BRCA")$pc, "qc.tcga_best_pc_auc" = best("TCGA-BRCA")$auc_tumor_vs_normal,
+  "qc.tcga_tumors_with_normal_neighbours" = fl_t[condition == "tumor" & with_other_group, .N],
+  "qc.tcga_normals_with_tumor_neighbours" = fl_t[condition == "normal" & with_other_group, .N],
+  "qc.tcga_pct_samples_with_own_group" = round(100 * fl_t[, mean(!with_other_group)], 1),
   "qc.tcga_samples_far_from_own_group" = fl_t[far_from_own_group == TRUE, .N],
   "qc.tcga_samples_dropped" = flags[dataset == "TCGA-BRCA" & decision == "drop", .N],
   "qc.gse_pc1_variance_pct" = round(100 * gp$var[1], 1), "qc.gse_pc2_variance_pct" = round(100 * gp$var[2], 1),
   "qc.gse_pc1_auc_tumor_vs_normal" = round(max(auc(gp$scores[, 1], gs$condition == "tumor"),
                                                1 - auc(gp$scores[, 1], gs$condition == "tumor")), 3),
-  "qc.gse_tumors_closer_to_normal_centroid" = fl_g[condition == "tumor" & closer_to_other_group, .N],
-  "qc.gse_normals_closer_to_tumor_centroid" = fl_g[condition == "normal" & closer_to_other_group, .N],
+  "qc.gse_best_pc" = best("GSE15852")$pc, "qc.gse_best_pc_auc" = best("GSE15852")$auc_tumor_vs_normal,
+  "qc.gse_pc1_adj_r2_scan_month" = round(gse_r2$adj_r2_scan_month[1], 3),
+  "qc.gse_pc1_adj_r2_condition" = round(gse_r2$adj_r2_condition[1], 3),
+  "qc.gse_pc2_adj_r2_condition" = round(gse_r2$adj_r2_condition[2], 3),
+  "qc.gse_pc2_adj_r2_scan_month" = round(gse_r2$adj_r2_scan_month[2], 3),
+  "qc.gse_scan_months" = uniqueN(gs$scan_month),
+  "qc.gse_scan_date_first" = as.character(min(gs$scan_date)), "qc.gse_scan_date_last" = as.character(max(gs$scan_date)),
+  "qc.gse_pairs_scanned_same_day" = pair_gap[gap_days == 0, .N],
+  "qc.gse_pairs_scanned_within_7_days" = pair_gap[gap_days <= 7, .N],
+  "qc.gse_max_days_between_pair_scans" = max(pair_gap$gap_days),
+  "qc.gse_tumors_with_normal_neighbours" = fl_g[condition == "tumor" & with_other_group, .N],
+  "qc.gse_normals_with_tumor_neighbours" = fl_g[condition == "normal" & with_other_group, .N],
+  "qc.gse_pct_samples_with_own_group" = round(100 * fl_g[, mean(!with_other_group)], 1),
   "qc.gse_samples_far_from_own_group" = fl_g[far_from_own_group == TRUE, .N],
   "qc.gse_samples_dropped" = 0L
 )
 write_json(numbers, file.path(root, "results", "numbers", "05_qc.json"), auto_unbox = TRUE, pretty = TRUE)
-print(r2); print(cut_tab); str(numbers)
+print(r2); print(gse_r2); print(cut_tab); print(aucs); print(table(gs$scan_month, gs$condition)); str(numbers)

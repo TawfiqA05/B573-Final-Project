@@ -1,0 +1,10 @@
+{
+  "de.gse_genes_tested": 12650,
+  "de.gse_pairs": 43,
+  "de.gse_significant": 3119,
+  "de.gse_significant_up": 1949,
+  "de.gse_significant_down": 1170,
+  "de.gse_significant_over_2fold": 22,
+  "de.gse_significant_over_2fold_up": 7,
+  "de.gse_significant_over_2fold_down": 15
+}
