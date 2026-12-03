@@ -113,6 +113,7 @@ ora_panel <- function(file, title, n = 8) {
     facet_wrap(~ dir_label, ncol = 1, scales = "free_y") +
     scale_y_discrete(labels = function(x) sub(" (up|down)$", "", x)) +
     scale_fill_viridis_c(option = "viridis", name = "-log10 adj. p") + scale_size_area(max_size = 8, name = "Genes") +
+    guides(size = guide_legend(order = 1), fill = guide_colorbar(order = 2)) +   # same legend order in both panels, every run
     labs(title = title, x = "Share of the consensus genes in the term", y = NULL) + base +
     theme(strip.text = element_text(size = 12.5, face = "bold"))
 }
