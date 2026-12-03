@@ -1,0 +1,15 @@
+{
+  "clf.n_folds": 5,
+  "clf.n_features": 50,
+  "clf.seed": 20261202,
+  "clf.fold_test_sizes": "240, 240, 238, 238, 238",
+  "clf.fold_test_normals": "23, 23, 22, 22, 22",
+  "clf.array_genes": 12650,
+  "clf.fold_degs_min": 2760,
+  "clf.fold_degs_max": 2964,
+  "clf.fold_features_shared_with_final_min": 42,
+  "clf.fold_features_shared_with_final_max": 48,
+  "clf.features_in_all_folds": 36,
+  "clf.final_features_up": 27,
+  "clf.final_features_down": 23
+}

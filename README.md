@@ -15,7 +15,7 @@ Statistics are in R (Bioconductor). Data handling, the classifier and most figur
 ```
 scripts/      numbered scripts, run in order
 config/       three small hand-made input files (see config/README.md)
-tests/        a check that our chunked DESeq2 run equals a plain DESeq() call
+tests/        checks: chunked DESeq2 equals a plain DESeq() call; no train/test leakage in the classifier
 env/          conda environment, package lists, R session info
 results/
   numbers.json   every number we report
@@ -54,6 +54,8 @@ Scripts 06, 10 and 12 keep finished pieces in `data/processed/` and pick up wher
 
 `Rscript tests/test_chunked_deseq.R` prints `CHUNKED_EQUALS_DESEQ` if our memory-saving way of running DESeq2 gives the same answer as `DESeq()` (see deviations.md, D4).
 
+`Rscript tests/test_leakage.R` prints `LEAKAGE_CHECKS_OK` if the classifier's training and test samples are kept apart: the check that guards gene selection stops on a deliberately overlapping input, no patient is on both sides of a split, and each fold's model was fit on its training samples only.
+
 ## What each script does and makes
 
 | Script | Language | What it does | Tables | Figures |
@@ -69,13 +71,13 @@ Scripts 06, 10 and 12 keep finished pieces in `data/processed/` and pick up wher
 | `09_pathways.R` | R | ORA (GO BP, KEGG) and Hallmark GSEA with clusterProfiler | `ora_go_bp.tsv`, `ora_kegg.tsv`, `gsea_hallmark.tsv`, `positive_controls_gene_sets.tsv` | |
 | `10_classifier_fold_de.R` | R | Cross-validation folds; reselects the 50 genes inside each fold | `classifier_features.tsv` | |
 | `11_classifier.py` | Python | L1 logistic regression and random forest (scikit-learn); cross-validation in TCGA, one test on GSE15852 | `classifier_cv_folds.tsv`, `classifier_cv_predictions.tsv`, `classifier_external_predictions.tsv`, `classifier_final_model.tsv` | |
-| `12_pam50_check.R` | R | Optional: consensus genes by PAM50 subtype | `pam50_*.tsv` | |
+| `12_pam50_check.R` | R | Optional: consensus genes by PAM50 subtype (about 25 minutes) | `pam50_*.tsv` | |
 | `13_figures_python.py` | Python | matplotlib figures | | `fig1_pca`, `fig2_volcano`, `fig3_cross_platform_scatter`, `fig6_roc_curves`, `figS1_tcga_pca_pc2_pc3`, `figS2_tcga_batch_check` |
 | `14_figures_r.R` | R | ggplot2 figures | | `fig4_consensus_heatmap`, `fig5_enrichment_dotplot`, `figS3_ora_go_kegg` |
 | `15_collect_numbers.py` | Python | Merges `results/numbers/*.json` into `results/numbers.json` | | |
 | `16_check_summary.py` | Python | Checks every number quoted in `results/summary.md` against `numbers.json` | | |
 | `00_session_info.R` | R | Writes `env/R_sessionInfo.txt` | | |
-| `de_functions.R` | R | The TCGA tests, shared by scripts 06, 10 and 12 | | |
+| `de_functions.R` | R | The TCGA tests and the leakage guard, shared by scripts 06, 10 and 12 | | |
 
 All tables are in `results/tables/`, all figures in `results/figures/`.
 

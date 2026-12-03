@@ -1,0 +1,19 @@
+{
+  "pam50.tumors_with_call": 1082,
+  "pam50.tumors_without_call": 0,
+  "pam50.normals": 112,
+  "pam50.consensus_genes": 484,
+  "pam50.consensus_same_direction_significant_in_all_5": 442,
+  "pam50.consensus_same_direction_significant_in_all_5_pct": 91.3,
+  "pam50.consensus_same_direction_significant_in_4_tumor_subtypes": 461,
+  "pam50.LumA.tumors": 561,
+  "pam50.LumA.same_direction_significant_pct": 100,
+  "pam50.LumB.tumors": 209,
+  "pam50.LumB.same_direction_significant_pct": 100,
+  "pam50.Her2.tumors": 82,
+  "pam50.Her2.same_direction_significant_pct": 99.4,
+  "pam50.Basal.tumors": 190,
+  "pam50.Basal.same_direction_significant_pct": 95.7,
+  "pam50.NormalLike.tumors": 40,
+  "pam50.NormalLike.same_direction_significant_pct": 96.1
+}

@@ -194,3 +194,9 @@ run_tcga_de <- function(counts, samples, chunk_genes = 3000, shrink = FALSE, cac
   say("done: ", out[is_deg == TRUE, .N], " DEGs")
   out[]
 }
+
+# Stop if any held-out sample is in the data used to pick genes (used by script 10, tested in tests/test_leakage.R).
+assert_no_leak <- function(train_samples, test_samples) {
+  if (length(intersect(train_samples, test_samples)) > 0) stop("LEAK: test samples in the gene-selection data")
+  invisible(TRUE)
+}

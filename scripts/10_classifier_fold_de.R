@@ -52,11 +52,6 @@ folds <- fread(fold_file)
 stopifnot(identical(sort(folds$sample), sort(samples$sample)), folds[, uniqueN(fold), by = patient][, all(V1 == 1)])
 
 # Stops if any test sample is in the data used to pick genes.
-assert_no_leak <- function(train_samples, test_samples) {
-  if (length(intersect(train_samples, test_samples)) > 0) stop("LEAK: test samples in the gene-selection data")
-  invisible(TRUE)
-}
-
 run_fold <- function(k) {
   out <- file.path(proc, "cv", sprintf("fold%d_de.rds", k))
   if (file.exists(out)) return(invisible(out))

@@ -44,7 +44,10 @@ MODELS = {
     # L1 penalty keeps a short list of genes. Balanced weights because TCGA has
     # about ten tumors for every normal sample.
     "l1_logistic": (
-        LogisticRegression(penalty="l1", solver="liblinear", class_weight="balanced", max_iter=5000),
+        # l1_ratio=1 is the L1 (lasso) penalty. The liblinear solver shuffles the
+        # features as it works, so it needs the seed too.
+        LogisticRegression(l1_ratio=1, solver="liblinear", class_weight="balanced", max_iter=5000,
+                           random_state=SEED),
         {"C": [0.01, 0.03, 0.1, 0.3, 1, 3, 10]},
     ),
     "random_forest": (
@@ -73,6 +76,18 @@ def metrics(y, prob):
     return {"auc": roc_auc_score(y, prob), "balanced_accuracy": balanced_accuracy_score(y, pred),
             "sensitivity": tp / (tp + fn), "specificity": tn / (tn + fp),
             "tp": int(tp), "fn": int(fn), "tn": int(tn), "fp": int(fp)}
+
+
+def bootstrap_auc_ci(y, prob, patients, n_boot=2000):
+    """95% interval for the AUC, resampling patients (both samples of a patient stay together)."""
+    rng = np.random.default_rng(SEED)
+    ids = np.unique(patients)
+    rows = {p: np.flatnonzero(patients == p) for p in ids}
+    aucs = []
+    for _ in range(n_boot):
+        take = np.concatenate([rows[p] for p in rng.choice(ids, size=len(ids), replace=True)])
+        aucs.append(roc_auc_score(y[take], prob[take]))
+    return np.percentile(aucs, [2.5, 97.5])
 
 
 def main():
@@ -126,11 +141,12 @@ def main():
     for name, search in final_models.items():
         prob = search.predict_proba(X_gse)[:, 1]
         ext[name] = metrics(y_gse, prob)
+        ext[name]["auc_ci"] = bootstrap_auc_ci(y_gse, prob, gse_samples.loc[values.columns, "patient"].to_numpy())
         ext_rows += [{"sample": s, "model": name, "tumor": int(t), "prob_tumor": float(p)}
                      for s, t, p in zip(values.columns, y_gse, prob)]
     pd.DataFrame(ext_rows).to_csv(TABLES / "classifier_external_predictions.tsv", sep="\t", index=False)
 
-    numbers = {"clf.auc_target": AUC_TARGET, "clf.tcga_samples": int(len(y)),
+    numbers = {"clf.auc_target": AUC_TARGET, "clf.bootstrap_resamples": 2000, "clf.tcga_samples": int(len(y)),
                "clf.tcga_tumor": int(y.sum()), "clf.tcga_normal": int((y == 0).sum()),
                "clf.gse_samples": int(len(y_gse))}
     for name in MODELS:
@@ -146,6 +162,8 @@ def main():
             f"clf.{name}.cv_specificity": round(m["specificity"], 4),
             f"clf.{name}.final_params": json.dumps(final_models[name].best_params_),
             f"clf.{name}.gse_auc": round(ext[name]["auc"], 4),
+            f"clf.{name}.gse_auc_ci95_low": round(float(ext[name]["auc_ci"][0]), 3),
+            f"clf.{name}.gse_auc_ci95_high": round(float(ext[name]["auc_ci"][1]), 3),
             f"clf.{name}.gse_balanced_accuracy": round(ext[name]["balanced_accuracy"], 4),
             f"clf.{name}.gse_sensitivity": round(ext[name]["sensitivity"], 4),
             f"clf.{name}.gse_specificity": round(ext[name]["specificity"], 4),
@@ -154,7 +172,10 @@ def main():
             f"clf.{name}.gse_meets_auc_target": bool(ext[name]["auc"] >= AUC_TARGET),
         })
     numbers["clf.l1_logistic.genes_with_nonzero_coefficient"] = int((coef != 0).sum())
-    numbers["clf.success_by_proposal_rule"] = bool(ext["l1_logistic"]["auc"] >= AUC_TARGET)
+    # The proposal's target (AUC of at least 0.90 on GSE15852) did not say which model
+    # it applies to, so both are counted and both are reported.
+    numbers["clf.models_tested"] = len(MODELS)
+    numbers["clf.models_meeting_auc_target"] = int(sum(ext[name]["auc"] >= AUC_TARGET for name in MODELS))
     (NUMBERS / "11_classifier.json").write_text(json.dumps(numbers, indent=1))
     print(cv.drop(columns=["best_params"]).round(3).to_string(index=False))
     print(json.dumps(numbers, indent=1))

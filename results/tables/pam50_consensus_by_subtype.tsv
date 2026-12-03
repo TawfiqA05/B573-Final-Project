@@ -1,0 +1,6 @@
+subtype	tumors	consensus_genes	same_direction	same_direction_pct	same_direction_significant	same_direction_significant_pct
+LumA	561	484	484	100	484	100
+LumB	209	484	484	100	484	100
+Her2	82	484	483	99.8	481	99.4
+Basal	190	484	471	97.3	463	95.7
+NormalLike	40	484	479	99	465	96.1
