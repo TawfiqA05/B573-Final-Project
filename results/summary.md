@@ -63,7 +63,7 @@ Full list with reasons in `deviations.md`. The short version:
 - We did not use Quartz. Everything ran in 7 GB of memory by fitting DESeq2 in chunks of genes, which gives the same result as a plain `DESeq()` call (`tests/test_chunked_deseq.R`).
 - Data were fetched from the GDC API and the GEO file server directly, with md5 checks, not through TCGAbiolinks and GEOquery downloads.
 - KEGG enrichment used KEGG lists saved on `path.kegg_pathways_tested_source_date = 2026-12-02`.
-- The volcano plot shows unshrunken fold changes, because the shrunken estimate has the opposite sign for `de.tcga_shrunk_sign_differs = 388` genes (`de.tcga_shrunk_sign_differs_degs = 12` of them DEGs).
+- The volcano and scatter plots show unshrunken fold changes, because the shrunken estimate has the opposite sign for `de.tcga_shrunk_sign_differs = 388` genes (`de.tcga_shrunk_sign_differs_degs = 12` of them DEGs).
 
 ## 9. Limits
 

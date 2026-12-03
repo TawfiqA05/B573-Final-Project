@@ -24,11 +24,11 @@ Our proposal (Oct 14, 2026) is the plan of record. Every change from it is liste
 - What we did: `DESeq()` on 1,194 samples and 27,023 genes needed more memory than the 7 GB we had (see D1). We ran the same DESeq2 steps over chunks of genes, the way DESeq2's own parallel mode (`DESeq(parallel = TRUE)`) splits the work: size factors, the dispersion trend and the dispersion prior are estimated from all genes, and everything else is done chunk by chunk (`scripts/de_functions.R`).
 - Effect on results: none. `tests/test_chunked_deseq.R` compares the chunked run with a plain `DESeq()` call on a subset that fits in memory (400 samples, 4,005 genes, unpaired and paired designs) and finds identical fold changes, statistics, p-values, adjusted p-values, dispersions and shrunken fold changes.
 
-## D5. Volcano plot shows unshrunken fold changes
+## D5. Volcano and scatter plots show unshrunken fold changes
 - Proposal: use `lfcShrink` for plots and for sorting the results tables.
-- What we did: the tables are still sorted by the apeglm-shrunken fold change, but the TCGA volcano plot shows the unshrunken estimate from the unpaired model.
+- What we did: the tables are still sorted by the apeglm-shrunken fold change, but the TCGA volcano plot and the cross-platform scatter plot show the unshrunken estimate from the unpaired model.
 - Why: apeglm works on the original counts, while DESeq2's test works on counts in which extreme outlier samples have been replaced. For a small number of genes with a few extreme samples (muscle genes such as MB and MYLK2, which are very high in a handful of normal samples) the two estimates have opposite signs. Plotting the shrunken value would put those DEGs on the wrong side of the plot. The counts are in `results/numbers.json` (`de.tcga_shrunk_sign_differs`, `de.tcga_shrunk_sign_differs_degs`).
-- Effect on results: none on any test or gene list. Only the x-axis of one figure.
+- Effect on results: none on any test or gene list. Only the TCGA axis of two figures.
 
 ## Clarifications (points the proposal left open)
 - C1. Female only: a patient with no sex recorded in GDC is dropped, since we cannot confirm the filter.
