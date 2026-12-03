@@ -95,7 +95,9 @@ p5 <- ggplot(show, aes(nes, name)) +
   labs(title = "Hallmark gene sets in TCGA-BRCA (GSEA)",
        subtitle = sprintf("%d of %d sets significant at FDR 5%%; the 10 strongest in each direction", nrow(sig), nrow(gsea)),
        x = "Normalized enrichment score (tumor vs normal)", y = NULL) + base +
-  guides(fill = guide_legend(override.aes = list(size = 5)))
+  # Fix the order of the two legends. Without it ggplot2 can place them in either order from run to run.
+  guides(fill = guide_legend(order = 1, override.aes = list(size = 5)), shape = guide_legend(order = 1),
+         size = guide_legend(order = 2))
 save_fig(p5, "fig5_enrichment_dotplot", 10.5, 7.5)
 
 # ---------------- Figure S3: ORA of the consensus genes ----------------
