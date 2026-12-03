@@ -4,3 +4,7 @@ data/
 __pycache__/
 .ipynb_checkpoints/
 .DS_Store
+
+# local working folders on the Mac (transfer parts, working notes); not part of the project
+_notes/
+_transfer/
