@@ -3,7 +3,7 @@ Platform: x86_64-conda-linux-gnu
 Running under: Ubuntu 24.04.5 LTS
 
 Matrix products: default
-BLAS/LAPACK: /home/claude/tools/envs/b473/lib/libopenblasp-r0.3.34.so;  LAPACK version 3.12.0
+BLAS/LAPACK: <conda_env>/lib/libopenblasp-r0.3.34.so;  LAPACK version 3.12.0
 
 locale:
 [1] C

@@ -1,4 +1,4 @@
-List of packages in environment: "/home/claude/tools/envs/b473"
+List of packages in environment: "<conda_env>"
 
   Name                               Version       Build                 Channel    
 ──────────────────────────────────────────────────────────────────────────────────────
